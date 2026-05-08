@@ -1,0 +1,30 @@
+services:
+
+  postgis:
+    image: imresamu/postgis:latest
+    container_name: postgis
+    restart: always
+    environment:
+      POSTGRES_DB: gis
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      PGDATA: /var/lib/postgresql/pgdata
+    ports:
+      - "5432:5432"
+    volumes:
+      - ./data/postgres:/var/lib/postgresql
+
+  martin:
+    image: ghcr.io/maplibre/martin:latest
+    container_name: martin
+    restart: always
+    ports:
+      - "3000:3000"
+    depends_on:
+      - postgis
+    environment:
+      DATABASE_URL: postgres://postgres:postgres@postgis:5432/gis
+    volumes:
+      - ./martin/config.yaml:/app/config.yaml:ro
+      - ./martin/world_cities.mbtiles:/data/world_cities.mbtiles:ro
+    command: /data/world_cities.mbtiles

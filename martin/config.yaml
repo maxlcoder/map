@@ -1,0 +1,8 @@
+datasources:
+  default:
+    type: postgis
+    url: postgres://postgres:postgres@postgis:5432/gis
+    tables:
+      - name: public.shop
+        geometry_field: geom
+        id_field: id

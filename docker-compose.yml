@@ -13,6 +13,7 @@ services:
       - "5432:5432"
     volumes:
       - ./data/postgres:/var/lib/postgresql
+      - ./data/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
 
   martin:
     image: ghcr.io/maplibre/martin:latest
@@ -28,3 +29,13 @@ services:
       - ./martin/config.yaml:/app/config.yaml:ro
       - ./martin/world_cities.mbtiles:/data/world_cities.mbtiles:ro
     command: /data/world_cities.mbtiles
+
+  osm-loader:
+    image: ghcr.io/onthegomap/planetiler:latest
+    container_name: osm-loader
+    depends_on:
+      - postgis
+    volumes:
+      - ./data/osm:/data
+      - ./data/scripts:/scripts
+    entrypoint: ["/bin/bash", "/scripts/load.sh"]

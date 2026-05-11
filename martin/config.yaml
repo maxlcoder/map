@@ -6,3 +6,23 @@ datasources:
       - name: public.shop
         geometry_field: geom
         id_field: id
+
+      # 道路
+      - name: public.planet_osm_roads
+        geometry_field: way
+        id_field: osm_id
+
+      # 线（铁路/河流/道路细节）
+      - name: public.planet_osm_line
+        geometry_field: way
+        id_field: osm_id
+
+      # 面（建筑/湖泊/行政区）
+      - name: public.planet_osm_polygon
+        geometry_field: way
+        id_field: osm_id
+
+      # POI 点
+      - name: public.planet_osm_point
+        geometry_field: way
+        id_field: osm_id

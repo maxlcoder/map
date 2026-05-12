@@ -1,32 +1,39 @@
 #!/bin/bash
-set -e
+set -euo pipefail
 
 OSM_FILE=/data/zhejiang-latest.osm.pbf
 
-echo ">>> Download OSM if not exists"
+log() {
+  echo ">>> $1"
+}
 
+log "Download OSM if not exists"
 if [ ! -f "$OSM_FILE" ]; then
-  echo "Downloading Zhejiang OSM..."
+  log "Downloading Zhejiang OSM..."
   wget -O "$OSM_FILE" \
     https://download.geofabrik.de/asia/china/zhejiang-latest.osm.pbf
 fi
 
-echo ">>> Waiting PostGIS..."
-
-until pg_isready -h postgis -U postgres; do
+log "Waiting PostGIS TCP 5432..."
+until (echo >/dev/tcp/postgis/5432) >/dev/null 2>&1; do
   sleep 2
 done
 
-echo ">>> Running osm2pgsql import..."
+if command -v psql >/dev/null 2>&1; then
+  log "Waiting PostGIS query ready..."
+  until PGPASSWORD=postgres psql -h postgis -U postgres -d gis -c 'SELECT 1' >/dev/null 2>&1; do
+    sleep 2
+  done
+fi
 
-osm2pgsql \
+log "Running osm2pgsql import..."
+PGPASSWORD=postgres osm2pgsql \
   -d gis \
   -H postgis \
   -U postgres \
-  -W \
   --create \
   --slim \
   --hstore \
   "$OSM_FILE"
 
-echo ">>> Import finished"
+log "Import finished"

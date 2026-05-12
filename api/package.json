@@ -1,0 +1,13 @@
+{
+  "name": "map-poi-api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "reindex:poi": "node reindex-poi.js"
+  },
+  "dependencies": {
+    "pg": "^8.13.1"
+  }
+}

@@ -1,28 +1,125 @@
-datasources:
-  default:
-    type: postgis
-    url: postgres://postgres:postgres@postgis:5432/gis
-    tables:
-      - name: public.shop
-        geometry_field: geom
-        id_field: id
+postgres:
+  connection_string: postgres://postgres:postgres@postgis:5432/gis
+  auto_publish: false
+  tables:
+    map_transportation:
+      schema: public
+      table: map_transportation
+      geometry_column: geom
+      srid: 3857
+      minzoom: 5
+      maxzoom: 20
+      properties:
+        name: text
+        ref: text
+        highway: text
+        class: text
+        is_tunnel: int4
+        is_bridge: int4
 
-      # 道路
-      - name: public.planet_osm_roads
-        geometry_field: way
-        id_field: osm_id
+    map_building:
+      schema: public
+      table: map_building
+      geometry_column: geom
+      srid: 3857
+      minzoom: 13
+      maxzoom: 20
+      properties:
+        name: text
+        building: text
+        class: text
 
-      # 线（铁路/河流/道路细节）
-      - name: public.planet_osm_line
-        geometry_field: way
-        id_field: osm_id
+    map_water:
+      schema: public
+      table: map_water
+      geometry_column: geom
+      srid: 3857
+      minzoom: 4
+      maxzoom: 20
+      properties:
+        name: text
+        class: text
 
-      # 面（建筑/湖泊/行政区）
-      - name: public.planet_osm_polygon
-        geometry_field: way
-        id_field: osm_id
+    map_landuse:
+      schema: public
+      table: map_landuse
+      geometry_column: geom
+      srid: 3857
+      minzoom: 4
+      maxzoom: 20
+      properties:
+        name: text
+        class: text
 
-      # POI 点
-      - name: public.planet_osm_point
-        geometry_field: way
-        id_field: osm_id
+    map_poi:
+      schema: public
+      table: map_poi
+      geometry_column: geom
+      srid: 3857
+      minzoom: 10
+      maxzoom: 20
+      properties:
+        name: text
+        type: text
+        class: text
+
+    planet_osm_roads:
+      schema: public
+      table: planet_osm_roads
+      geometry_column: way
+      srid: 3857
+      minzoom: 5
+      maxzoom: 20
+      properties:
+        osm_id: int8
+        name: text
+        highway: text
+
+    planet_osm_line:
+      schema: public
+      table: planet_osm_line
+      geometry_column: way
+      srid: 3857
+      minzoom: 6
+      maxzoom: 20
+      properties:
+        osm_id: int8
+        name: text
+        highway: text
+        railway: text
+        water: text
+        natural: text
+
+    planet_osm_polygon:
+      schema: public
+      table: planet_osm_polygon
+      geometry_column: way
+      srid: 3857
+      minzoom: 4
+      maxzoom: 20
+      properties:
+        osm_id: int8
+        name: text
+        building: text
+        landuse: text
+        leisure: text
+        water: text
+        natural: text
+        amenity: text
+        shop: text
+        tourism: text
+
+    planet_osm_point:
+      schema: public
+      table: planet_osm_point
+      geometry_column: way
+      srid: 3857
+      minzoom: 10
+      maxzoom: 20
+      properties:
+        osm_id: int8
+        name: text
+        amenity: text
+        shop: text
+        tourism: text
+        highway: text

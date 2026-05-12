@@ -1,79 +1,983 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
-<title>MapLibre + Martin Demo</title>
+<title>MapLibre 高德级样式核心版</title>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<!-- CSS -->
-<link href="https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.css" rel="stylesheet" />
+<link href="https://unpkg.com/maplibre-gl@^5.24.0/dist/maplibre-gl.css" rel="stylesheet" />
 <style>
-  body, html { margin:0; padding:0; height:100%; }
-  #map { width:100%; height:100%; }
+  :root {
+    --panel-bg: rgba(255, 255, 255, 0.94);
+    --panel-border: rgba(15, 23, 42, 0.14);
+    --panel-text: #0f172a;
+  }
+  html, body {
+    margin: 0;
+    padding: 0;
+    height: 100%;
+    font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  }
+  #map {
+    width: 100%;
+    height: 100%;
+  }
+  .panel {
+    position: absolute;
+    z-index: 20;
+    background: var(--panel-bg);
+    border: 1px solid var(--panel-border);
+    border-radius: 10px;
+    box-shadow: 0 6px 20px rgba(15, 23, 42, 0.18);
+    color: var(--panel-text);
+  }
+  .theme-panel {
+    top: 14px;
+    left: 14px;
+    display: inline-flex;
+    overflow: hidden;
+  }
+  .zoom-panel {
+    top: 62px;
+    left: 14px;
+    padding: 7px 10px;
+    font-size: 13px;
+    min-width: 86px;
+  }
+  .theme-btn {
+    border: 0;
+    background: transparent;
+    color: var(--panel-text);
+    padding: 8px 12px;
+    font-size: 13px;
+    cursor: pointer;
+  }
+  .theme-btn + .theme-btn {
+    border-left: 1px solid var(--panel-border);
+  }
+  .theme-btn.active {
+    background: rgba(37, 99, 235, 0.14);
+    font-weight: 600;
+  }
+  .search-panel {
+    top: 14px;
+    right: 58px;
+    width: min(360px, calc(100vw - 88px));
+    overflow: hidden;
+  }
+  .search-form {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 8px;
+    padding: 10px;
+  }
+  .search-input {
+    min-width: 0;
+    border: 1px solid var(--panel-border);
+    border-radius: 7px;
+    padding: 8px 10px;
+    color: var(--panel-text);
+    font: inherit;
+    font-size: 13px;
+    outline: none;
+    background: rgba(255, 255, 255, 0.96);
+  }
+  .search-input:focus {
+    border-color: rgba(37, 99, 235, 0.55);
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+  }
+  .search-submit {
+    border: 0;
+    border-radius: 7px;
+    padding: 0 12px;
+    color: #ffffff;
+    background: #2563eb;
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+  }
+  .search-results {
+    display: none;
+    max-height: 320px;
+    overflow: auto;
+    border-top: 1px solid var(--panel-border);
+    background: rgba(255, 255, 255, 0.97);
+  }
+  .search-results.visible {
+    display: block;
+  }
+  .search-result {
+    display: block;
+    width: 100%;
+    border: 0;
+    border-bottom: 1px solid rgba(15, 23, 42, 0.08);
+    padding: 9px 10px;
+    text-align: left;
+    background: transparent;
+    cursor: pointer;
+  }
+  .search-result:hover {
+    background: rgba(37, 99, 235, 0.08);
+  }
+  .search-result-name {
+    color: #172033;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.35;
+  }
+  .search-result-meta {
+    margin-top: 3px;
+    color: #64748b;
+    font-size: 12px;
+    line-height: 1.35;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 </style>
 </head>
 <body>
 <div id="map"></div>
-<script src="https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.js"></script>
+<div class="panel theme-panel" id="theme-panel">
+  <button class="theme-btn active" data-theme="day">日景</button>
+  <button class="theme-btn" data-theme="night">夜景</button>
+</div>
+<div class="panel zoom-panel" id="zoom-panel">缩放: --</div>
+<div class="panel search-panel">
+  <form class="search-form" id="search-form">
+    <input class="search-input" id="search-input" type="search" placeholder="搜索 POI" autocomplete="off" />
+    <button class="search-submit" type="submit">搜索</button>
+  </form>
+  <div class="search-results" id="search-results"></div>
+</div>
+<script src="https://unpkg.com/maplibre-gl@^5.24.0/dist/maplibre-gl.js"></script>
 <script>
+const MARTIN_BASE_URL = "http://localhost:3000";
+const API_BASE_URL = "http://localhost:4000";
+const TILE_VERSION = "20260512-amap-core-v1";
+const SOURCE_IDS = {
+  transportation: "src-transportation",
+  building: "src-building",
+  water: "src-water",
+  landuse: "src-landuse",
+  poi: "src-poi",
+  search: "src-search-results"
+};
+
+const LAYER_IDS = {
+  background: "base-background",
+  waterFill: "hydro-water-fill",
+  waterLine: "hydro-water-line",
+  landuseGreen: "landuse-green",
+  landuseFarmland: "landuse-farmland",
+  buildingFill: "building-fill",
+  buildingOutline: "building-outline",
+  buildingExtrusion: "building-extrusion",
+  roadShield: "road-shield",
+  roadLabel: "road-label",
+  placeLabel: "place-label",
+  poiCircle: "poi-circle",
+  poiLabel: "poi-label",
+  shopPoint: "shop-point",
+  shopLabel: "shop-label",
+  searchPoint: "search-result-point",
+  searchLabel: "search-result-label"
+};
+
+const ROAD_GROUPS = {
+  motorway: ["motorway", "motorway_link", "expressway"],
+  trunk: ["trunk", "trunk_link"],
+  primary: ["primary", "primary_link"],
+  secondary: ["secondary", "secondary_link"],
+  tertiary: ["tertiary", "tertiary_link"],
+  residential: ["residential", "unclassified", "living_street"],
+  service: ["service"],
+  path: ["footway", "path", "cycleway", "steps", "pedestrian"]
+};
+
+const THEMES = {
+  day: {
+    bg: "#f4f2ea",
+    water: "#b8dff3",
+    waterLine: "#8fc7df",
+    green: "#dcebcf",
+    farmland: "#edf0d5",
+    building: "#dedbd1",
+    buildingStroke: "#c8c3b8",
+    buildingExtrusion: "#d2cec3",
+    roadCasing: "#efe8d8",
+    roadMotorway: "#f5b23f",
+    roadTrunk: "#f8c766",
+    roadPrimary: "#ffe2a4",
+    roadSecondary: "#fff1cf",
+    roadTertiary: "#fff7e8",
+    roadResidential: "#ffffff",
+    roadService: "#f7f5ee",
+    roadPath: "#b6a78f",
+    roadTunnel: "#b8b1a5",
+    roadBridgeCasing: "#fffdf7",
+    roadShield: "#ffffff",
+    roadShieldBorder: "#d8891a",
+    roadLabel: "#4d4a43",
+    roadLabelHalo: "#ffffff",
+    placeLabel: "#2d4b67",
+    placeHalo: "#ffffff",
+    poiCircle: "#5f7f8d",
+    poiText: "#3c3a34",
+    poiHalo: "#ffffff",
+    shopPoint: "#f08a24",
+    shopText: "#7a3d0f"
+  },
+  night: {
+    bg: "#0a111f",
+    water: "#123557",
+    waterLine: "#2f628a",
+    green: "#122a1d",
+    farmland: "#242f1f",
+    building: "#1d2936",
+    buildingStroke: "#334155",
+    buildingExtrusion: "#263241",
+    roadCasing: "#0f172a",
+    roadMotorway: "#ffb34e",
+    roadTrunk: "#efc074",
+    roadPrimary: "#cfa66b",
+    roadSecondary: "#80715f",
+    roadTertiary: "#615747",
+    roadResidential: "#4b5563",
+    roadService: "#374151",
+    roadPath: "#788391",
+    roadTunnel: "#6b7280",
+    roadBridgeCasing: "#0f172a",
+    roadShield: "#111827",
+    roadShieldBorder: "#f59e0b",
+    roadLabel: "#d8e1ee",
+    roadLabelHalo: "#0a111f",
+    placeLabel: "#c8d6e5",
+    placeHalo: "#0a111f",
+    poiCircle: "#9cb4cc",
+    poiText: "#dbe6f3",
+    poiHalo: "#0a111f",
+    shopPoint: "#fb923c",
+    shopText: "#fed7aa"
+  }
+};
+
+function roadFilter(groups) {
+  const values = groups.flatMap((g) => ROAD_GROUPS[g] || []);
+  return [
+    "any",
+    ["match", ["to-string", ["coalesce", ["get", "class"], ""]], values, true, false],
+    ["match", ["to-string", ["coalesce", ["get", "highway"], ""]], values, true, false]
+  ];
+}
+
+function shopPoiFilter() {
+  return [
+    "all",
+    ["has", "name"],
+    [
+      "any",
+      ["==", ["get", "class"], "shop"],
+      [
+        "match",
+        ["to-string", ["coalesce", ["get", "type"], ""]],
+        [
+          "supermarket", "convenience", "mall", "department_store", "clothes",
+          "bakery", "bank", "pharmacy", "hairdresser", "mobile_phone",
+          "electronics", "jewelry", "shoes", "books", "cosmetics"
+        ],
+        true,
+        false
+      ]
+    ]
+  ];
+}
+
+function genericPoiFilter() {
+  return [
+    "all",
+    ["has", "name"],
+    ["!", ["match", ["get", "class"], ["city", "town", "village", "suburb"], true, false]],
+    ["!", shopPoiFilter()]
+  ];
+}
+
+function poiPriorityExpression(defaultRank = 90) {
+  return [
+    "case",
+    ["match", ["get", "type"], ["hospital", "clinic", "doctors", "police", "fire_station"], true, false], 0,
+    ["match", ["get", "type"], ["school", "university", "college", "kindergarten"], true, false], 8,
+    ["match", ["get", "type"], ["bus_station", "station", "subway_entrance", "ferry_terminal"], true, false], 12,
+    ["match", ["get", "type"], ["supermarket", "mall", "department_store", "bank", "pharmacy"], true, false], 18,
+    ["match", ["get", "class"], ["tourism", "leisure"], true, false], 28,
+    ["match", ["get", "class"], ["amenity"], true, false], 42,
+    defaultRank
+  ];
+}
+
+function addRoadPair(styleLayers, key, groups, minzoom, casingWidth, fillWidth, opacity = 0.96) {
+  const casingId = `road-${key}-casing`;
+  const fillId = `road-${key}`;
+  styleLayers.push({
+    id: casingId,
+    type: "line",
+    source: SOURCE_IDS.transportation,
+    "source-layer": "map_transportation",
+    minzoom,
+    filter: roadFilter(groups),
+    paint: {
+      "line-color": THEMES.day.roadCasing,
+      "line-width": casingWidth,
+      "line-opacity": opacity
+    }
+  });
+  styleLayers.push({
+    id: fillId,
+    type: "line",
+    source: SOURCE_IDS.transportation,
+    "source-layer": "map_transportation",
+    minzoom,
+    filter: roadFilter(groups),
+    paint: {
+      "line-color": THEMES.day[`road${key.charAt(0).toUpperCase()}${key.slice(1)}`],
+      "line-width": fillWidth,
+      "line-opacity": opacity
+    }
+  });
+}
+
+function buildStyle() {
+  const layers = [
+    { id: LAYER_IDS.background, type: "background", paint: { "background-color": THEMES.day.bg } },
+    {
+      id: LAYER_IDS.waterFill,
+      type: "fill",
+      source: SOURCE_IDS.water,
+      "source-layer": "map_water",
+      minzoom: 4,
+      paint: {
+        "fill-color": THEMES.day.water,
+        "fill-opacity": ["interpolate", ["linear"], ["zoom"], 4, 0.64, 12, 0.9]
+      }
+    },
+    {
+      id: LAYER_IDS.waterLine,
+      type: "line",
+      source: SOURCE_IDS.water,
+      "source-layer": "map_water",
+      minzoom: 9,
+      paint: {
+        "line-color": THEMES.day.waterLine,
+        "line-width": ["interpolate", ["linear"], ["zoom"], 9, 0.4, 17, 1.4],
+        "line-opacity": 0.76
+      }
+    },
+    {
+      id: LAYER_IDS.landuseGreen,
+      type: "fill",
+      source: SOURCE_IDS.landuse,
+      "source-layer": "map_landuse",
+      minzoom: 5,
+      filter: ["match", ["get", "class"], ["forest", "wood", "park", "grass", "meadow"], true, false],
+      paint: {
+        "fill-color": THEMES.day.green,
+        "fill-opacity": ["interpolate", ["linear"], ["zoom"], 5, 0.2, 12, 0.46]
+      }
+    },
+    {
+      id: LAYER_IDS.landuseFarmland,
+      type: "fill",
+      source: SOURCE_IDS.landuse,
+      "source-layer": "map_landuse",
+      minzoom: 6,
+      filter: ["match", ["get", "class"], ["farmland", "farm", "orchard"], true, false],
+      paint: {
+        "fill-color": THEMES.day.farmland,
+        "fill-opacity": ["interpolate", ["linear"], ["zoom"], 6, 0.16, 12, 0.34]
+      }
+    },
+    {
+      id: LAYER_IDS.buildingFill,
+      type: "fill",
+      source: SOURCE_IDS.building,
+      "source-layer": "map_building",
+      minzoom: 13,
+      paint: {
+        "fill-color": THEMES.day.building,
+        "fill-opacity": ["interpolate", ["linear"], ["zoom"], 13, 0.54, 17, 0.9]
+      }
+    },
+    {
+      id: LAYER_IDS.buildingOutline,
+      type: "line",
+      source: SOURCE_IDS.building,
+      "source-layer": "map_building",
+      minzoom: 14,
+      paint: {
+        "line-color": THEMES.day.buildingStroke,
+        "line-width": ["interpolate", ["linear"], ["zoom"], 14, 0.35, 18, 0.95],
+        "line-opacity": 0.86
+      }
+    },
+    {
+      id: LAYER_IDS.buildingExtrusion,
+      type: "fill-extrusion",
+      source: SOURCE_IDS.building,
+      "source-layer": "map_building",
+      minzoom: 16,
+      paint: {
+        "fill-extrusion-color": THEMES.day.buildingExtrusion,
+        "fill-extrusion-height": [
+          "interpolate",
+          ["linear"],
+          ["zoom"],
+          16, 1.5,
+          17, 7,
+          19, 18
+        ],
+        "fill-extrusion-base": 0,
+        "fill-extrusion-opacity": ["interpolate", ["linear"], ["zoom"], 16, 0, 16.6, 0.38, 19, 0.5]
+      }
+    }
+  ];
+
+  addRoadPair(layers, "motorway", ["motorway"], 5,
+    ["interpolate", ["linear"], ["zoom"], 5, 1.5, 12, 4.7, 17, 9.4],
+    ["interpolate", ["linear"], ["zoom"], 5, 1.05, 12, 3.8, 17, 8.1]
+  );
+  addRoadPair(layers, "trunk", ["trunk"], 6,
+    ["interpolate", ["linear"], ["zoom"], 6, 1.3, 12, 4.0, 17, 8.2],
+    ["interpolate", ["linear"], ["zoom"], 6, 0.9, 12, 3.2, 17, 7.0]
+  );
+  addRoadPair(layers, "primary", ["primary"], 7,
+    ["interpolate", ["linear"], ["zoom"], 7, 1.0, 13, 3.4, 17, 6.8],
+    ["interpolate", ["linear"], ["zoom"], 7, 0.72, 13, 2.7, 17, 5.8]
+  );
+  addRoadPair(layers, "secondary", ["secondary"], 9,
+    ["interpolate", ["linear"], ["zoom"], 9, 0.9, 14, 2.8, 17, 5.1],
+    ["interpolate", ["linear"], ["zoom"], 9, 0.6, 14, 2.1, 17, 4.4]
+  );
+  addRoadPair(layers, "tertiary", ["tertiary"], 11.5,
+    ["interpolate", ["linear"], ["zoom"], 11.5, 0.75, 15, 2.4, 17, 4.0],
+    ["interpolate", ["linear"], ["zoom"], 11.5, 0.48, 15, 1.8, 17, 3.4]
+  );
+  addRoadPair(layers, "residential", ["residential"], 13,
+    ["interpolate", ["linear"], ["zoom"], 13, 0.45, 15, 1.45, 17, 3.4],
+    ["interpolate", ["linear"], ["zoom"], 13, 0.26, 15, 1.05, 17, 2.7],
+    ["interpolate", ["linear"], ["zoom"], 13, 0.72, 15, 0.96]
+  );
+  addRoadPair(layers, "service", ["service"], 14.2,
+    ["interpolate", ["linear"], ["zoom"], 14.2, 0.35, 16, 1.15, 18, 2.6],
+    ["interpolate", ["linear"], ["zoom"], 14.2, 0.2, 16, 0.78, 18, 2.0],
+    ["interpolate", ["linear"], ["zoom"], 14.2, 0.64, 16, 0.92]
+  );
+
+  // Keep low zoom uncluttered: fallback only guards major roads before detailed streets appear.
+  layers.push({
+    id: "road-fallback-lowzoom",
+    type: "line",
+    source: SOURCE_IDS.transportation,
+    "source-layer": "map_transportation",
+    minzoom: 6,
+    maxzoom: 11.8,
+    filter: roadFilter(["motorway", "trunk", "primary", "secondary"]),
+    paint: {
+      "line-color": "#c4cfdb",
+      "line-width": ["interpolate", ["linear"], ["zoom"], 6, 0.45, 11.8, 1.35],
+      "line-opacity": 0.46
+    }
+  });
+
+  layers.push({
+    id: "road-path",
+    type: "line",
+    source: SOURCE_IDS.transportation,
+    "source-layer": "map_transportation",
+    minzoom: 15,
+    filter: roadFilter(["path"]),
+    paint: {
+      "line-color": THEMES.day.roadPath,
+      "line-width": ["interpolate", ["linear"], ["zoom"], 15, 0.45, 17, 0.9, 19, 1.45],
+      "line-dasharray": [1.2, 1.2],
+      "line-opacity": ["interpolate", ["linear"], ["zoom"], 15, 0.56, 17, 0.86]
+    }
+  });
+
+  layers.push({
+    id: "road-tunnel",
+    type: "line",
+    source: SOURCE_IDS.transportation,
+    "source-layer": "map_transportation",
+    minzoom: 12,
+    filter: [
+      "all",
+      roadFilter(["motorway", "trunk", "primary", "secondary", "tertiary", "residential", "service"]),
+      [">=", ["to-number", ["coalesce", ["get", "is_tunnel"], 0]], 1]
+    ],
+    paint: {
+      "line-color": THEMES.day.roadTunnel,
+      "line-width": ["interpolate", ["linear"], ["zoom"], 12, 0.45, 17, 2.7],
+      "line-dasharray": [0.8, 1.1],
+      "line-opacity": 0.92
+    }
+  });
+
+  layers.push({
+    id: "road-bridge-casing",
+    type: "line",
+    source: SOURCE_IDS.transportation,
+    "source-layer": "map_transportation",
+    minzoom: 12,
+    filter: [
+      "all",
+      roadFilter(["motorway", "trunk", "primary", "secondary", "tertiary", "residential", "service"]),
+      [">=", ["to-number", ["coalesce", ["get", "is_bridge"], 0]], 1]
+    ],
+    paint: {
+      "line-color": THEMES.day.roadBridgeCasing,
+      "line-width": ["interpolate", ["linear"], ["zoom"], 12, 0.95, 17, 3.7],
+      "line-opacity": 0.96
+    }
+  });
+
+  layers.push({
+    id: LAYER_IDS.roadShield,
+    type: "symbol",
+    source: SOURCE_IDS.transportation,
+    "source-layer": "map_transportation",
+    minzoom: 8,
+    filter: ["all", ["has", "ref"], roadFilter(["motorway", "trunk", "primary"])],
+    layout: {
+      "symbol-placement": "line",
+      "symbol-spacing": ["interpolate", ["linear"], ["zoom"], 8, 420, 13, 680],
+      "text-field": ["get", "ref"],
+      "text-font": ["Noto Sans Regular"],
+      "text-size": ["interpolate", ["linear"], ["zoom"], 8, 9.5, 14, 11.2],
+      "text-padding": 3,
+      "text-allow-overlap": false,
+      "text-ignore-placement": false,
+      "symbol-sort-key": 1
+    },
+    paint: {
+      "text-color": THEMES.day.roadShieldBorder,
+      "text-halo-color": THEMES.day.roadShield,
+      "text-halo-width": 1.6
+    }
+  });
+
+  layers.push({
+    id: LAYER_IDS.roadLabel,
+    type: "symbol",
+    source: SOURCE_IDS.transportation,
+    "source-layer": "map_transportation",
+    minzoom: 12,
+    filter: ["all", ["has", "name"], roadFilter(["motorway", "trunk", "primary", "secondary", "tertiary", "residential", "service"])],
+    layout: {
+      "symbol-placement": "line",
+      "text-field": ["get", "name"],
+      "text-font": ["Noto Sans Regular"],
+      "text-size": ["interpolate", ["linear"], ["zoom"], 12, 10.4, 17, 13.2],
+      "text-max-angle": 35,
+      "symbol-spacing": ["interpolate", ["linear"], ["zoom"], 12, 340, 17, 520],
+      "text-keep-upright": true,
+      "text-padding": 3,
+      "text-allow-overlap": false,
+      "text-ignore-placement": false,
+      "symbol-sort-key": [
+        "case",
+        roadFilter(["motorway", "trunk"]), 0,
+        roadFilter(["primary"]), 1,
+        roadFilter(["secondary"]), 2,
+        roadFilter(["tertiary"]), 3,
+        5
+      ]
+    },
+    paint: {
+      "text-color": THEMES.day.roadLabel,
+      "text-halo-color": THEMES.day.roadLabelHalo,
+      "text-halo-width": 1.15
+    }
+  });
+
+  layers.push({
+    id: LAYER_IDS.placeLabel,
+    type: "symbol",
+    source: SOURCE_IDS.poi,
+    "source-layer": "map_poi",
+    minzoom: 6,
+    filter: ["all", ["has", "name"], ["match", ["get", "class"], ["city", "town", "village", "suburb"], true, false]],
+    layout: {
+      "text-field": ["get", "name"],
+      "text-font": ["Noto Sans Regular"],
+      "text-size": ["interpolate", ["linear"], ["zoom"], 6, 11.5, 12, 13.6],
+      "text-letter-spacing": 0.03,
+      "text-padding": 8,
+      "text-allow-overlap": false,
+      "text-ignore-placement": false,
+      "symbol-sort-key": [
+        "case",
+        ["==", ["get", "class"], "city"], 0,
+        ["==", ["get", "class"], "town"], 1,
+        ["==", ["get", "class"], "village"], 2,
+        3
+      ]
+    },
+    paint: {
+      "text-color": THEMES.day.placeLabel,
+      "text-halo-color": THEMES.day.placeHalo,
+      "text-halo-width": 1.15
+    }
+  });
+
+  layers.push({
+    id: LAYER_IDS.poiCircle,
+    type: "circle",
+    source: SOURCE_IDS.poi,
+    "source-layer": "map_poi",
+    minzoom: 12,
+    filter: genericPoiFilter(),
+    paint: {
+      "circle-radius": ["interpolate", ["linear"], ["zoom"], 12, 1.6, 17, 3.0],
+      "circle-color": THEMES.day.poiCircle,
+      "circle-stroke-color": "#ffffff",
+      "circle-stroke-width": 0.85,
+      "circle-opacity": 0.9
+    }
+  });
+
+  layers.push({
+    id: LAYER_IDS.poiLabel,
+    type: "symbol",
+    source: SOURCE_IDS.poi,
+    "source-layer": "map_poi",
+    minzoom: 12.4,
+    filter: genericPoiFilter(),
+    layout: {
+      "text-field": ["get", "name"],
+      "text-font": ["Noto Sans Regular"],
+      "text-size": ["interpolate", ["linear"], ["zoom"], 12.4, 10.5, 17, 12.8],
+      "text-offset": [0, 0.95],
+      "text-anchor": "top",
+      "text-variable-anchor": ["top", "bottom", "left", "right"],
+      "text-radial-offset": 0.42,
+      "text-padding": 4,
+      "text-allow-overlap": false,
+      "text-ignore-placement": false,
+      "symbol-sort-key": poiPriorityExpression(80)
+    },
+    paint: {
+      "text-color": THEMES.day.poiText,
+      "text-halo-color": THEMES.day.poiHalo,
+      "text-halo-width": 1.2
+    }
+  });
+
+  layers.push({
+    id: LAYER_IDS.shopPoint,
+    type: "circle",
+    source: SOURCE_IDS.poi,
+    "source-layer": "map_poi",
+    minzoom: 15,
+    filter: shopPoiFilter(),
+    paint: {
+      "circle-radius": ["interpolate", ["linear"], ["zoom"], 15, 2.3, 17, 3.8, 19, 5.2],
+      "circle-color": THEMES.day.shopPoint,
+      "circle-stroke-color": "#ffffff",
+      "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], 15, 0.8, 18, 1.4],
+      "circle-opacity": ["interpolate", ["linear"], ["zoom"], 15, 0.72, 16.5, 0.95]
+    }
+  });
+
+  layers.push({
+    id: LAYER_IDS.shopLabel,
+    type: "symbol",
+    source: SOURCE_IDS.poi,
+    "source-layer": "map_poi",
+    minzoom: 15.4,
+    filter: shopPoiFilter(),
+    layout: {
+      "text-field": ["get", "name"],
+      "text-font": ["Noto Sans Regular"],
+      "text-size": ["interpolate", ["linear"], ["zoom"], 15.4, 10.5, 17, 12, 19, 13],
+      "text-offset": [0, 0.92],
+      "text-anchor": "top",
+      "text-variable-anchor": ["top", "bottom", "left", "right"],
+      "text-radial-offset": 0.45,
+      "text-padding": 2,
+      "text-allow-overlap": false,
+      "text-ignore-placement": false,
+      "symbol-sort-key": poiPriorityExpression(60)
+    },
+    paint: {
+      "text-color": THEMES.day.shopText,
+      "text-halo-color": THEMES.day.poiHalo,
+      "text-halo-width": 1.25
+    }
+  });
+
+  layers.push({
+    id: LAYER_IDS.searchPoint,
+    type: "circle",
+    source: SOURCE_IDS.search,
+    paint: {
+      "circle-radius": ["interpolate", ["linear"], ["zoom"], 10, 5, 16, 8],
+      "circle-color": "#ef4444",
+      "circle-stroke-color": "#ffffff",
+      "circle-stroke-width": 2.2,
+      "circle-opacity": 0.95
+    }
+  });
+
+  layers.push({
+    id: LAYER_IDS.searchLabel,
+    type: "symbol",
+    source: SOURCE_IDS.search,
+    minzoom: 10,
+    layout: {
+      "text-field": ["get", "name"],
+      "text-font": ["Noto Sans Regular"],
+      "text-size": ["interpolate", ["linear"], ["zoom"], 10, 11, 16, 13],
+      "text-offset": [0, 1.2],
+      "text-anchor": "top"
+    },
+    paint: {
+      "text-color": "#991b1b",
+      "text-halo-color": "#ffffff",
+      "text-halo-width": 1.4
+    }
+  });
+
+  return {
+    version: 8,
+    glyphs: "https://fonts.openmaptiles.org/{fontstack}/{range}.pbf",
+    sources: {
+      [SOURCE_IDS.transportation]: {
+        type: "vector",
+        tiles: [`${MARTIN_BASE_URL}/map_transportation/{z}/{x}/{y}?v=${TILE_VERSION}`]
+      },
+      [SOURCE_IDS.building]: {
+        type: "vector",
+        tiles: [`${MARTIN_BASE_URL}/map_building/{z}/{x}/{y}?v=${TILE_VERSION}`]
+      },
+      [SOURCE_IDS.water]: {
+        type: "vector",
+        tiles: [`${MARTIN_BASE_URL}/map_water/{z}/{x}/{y}?v=${TILE_VERSION}`]
+      },
+      [SOURCE_IDS.landuse]: {
+        type: "vector",
+        tiles: [`${MARTIN_BASE_URL}/map_landuse/{z}/{x}/{y}?v=${TILE_VERSION}`]
+      },
+      [SOURCE_IDS.poi]: {
+        type: "vector",
+        tiles: [`${MARTIN_BASE_URL}/map_poi/{z}/{x}/{y}?v=${TILE_VERSION}`]
+      },
+      [SOURCE_IDS.search]: {
+        type: "geojson",
+        data: {
+          type: "FeatureCollection",
+          features: []
+        }
+      }
+    },
+    layers
+  };
+}
+
 const map = new maplibregl.Map({
   container: "map",
-  style: {
-    version: 8,
-
-    sources: {
-
-      // 道路
-      roads: {
-        type: "vector",
-        tiles: [
-          "http://localhost:3000/planet_osm_roads/{z}/{x}/{y}"
-        ]
-      },
-
-      // POI
-      poi: {
-        type: "vector",
-        tiles: [
-          "http://localhost:3000/planet_osm_point/{z}/{x}/{y}"
-        ]
-      }
-
-    },
-
-    layers: [
-
-      // 道路层
-      {
-        id: "roads",
-        type: "line",
-        source: "roads",
-        "source-layer": "planet_osm_roads",
-        paint: {
-          "line-color": "#3b82f6",
-          "line-width": 1.2
-        }
-      },
-
-      // POI 点
-      {
-        id: "poi",
-        type: "circle",
-        source: "poi",
-        "source-layer": "planet_osm_point",
-        paint: {
-          "circle-radius": 3,
-          "circle-color": "#ef4444"
-        }
-      }
-
-    ]
-  },
-
-  center: [120.1551, 30.2741], // 杭州
-  zoom: 8
+  localIdeographFontFamily: "\"Noto Sans CJK SC\", \"PingFang SC\", \"Microsoft YaHei\", sans-serif",
+  style: buildStyle(),
+  center: [120.1551, 30.2741],
+  zoom: 7,
+  minZoom: 4,
+  maxZoom: 19
 });
 
-map.addControl(new maplibregl.NavigationControl());
+function setRoadThemeColor(theme) {
+  map.setPaintProperty("road-motorway", "line-color", theme.roadMotorway);
+  map.setPaintProperty("road-trunk", "line-color", theme.roadTrunk);
+  map.setPaintProperty("road-primary", "line-color", theme.roadPrimary);
+  map.setPaintProperty("road-secondary", "line-color", theme.roadSecondary);
+  map.setPaintProperty("road-tertiary", "line-color", theme.roadTertiary);
+  map.setPaintProperty("road-residential", "line-color", theme.roadResidential);
+  map.setPaintProperty("road-service", "line-color", theme.roadService);
+  map.setPaintProperty("road-path", "line-color", theme.roadPath);
+}
+
+function applyTheme(themeName) {
+  const theme = THEMES[themeName];
+  if (!theme) return;
+
+  map.setPaintProperty(LAYER_IDS.background, "background-color", theme.bg);
+  map.setPaintProperty(LAYER_IDS.waterFill, "fill-color", theme.water);
+  map.setPaintProperty(LAYER_IDS.waterLine, "line-color", theme.waterLine);
+  map.setPaintProperty(LAYER_IDS.landuseGreen, "fill-color", theme.green);
+  map.setPaintProperty(LAYER_IDS.landuseFarmland, "fill-color", theme.farmland);
+  map.setPaintProperty(LAYER_IDS.buildingFill, "fill-color", theme.building);
+  map.setPaintProperty(LAYER_IDS.buildingOutline, "line-color", theme.buildingStroke);
+  map.setPaintProperty(LAYER_IDS.buildingExtrusion, "fill-extrusion-color", theme.buildingExtrusion);
+
+  map.setPaintProperty("road-motorway-casing", "line-color", theme.roadCasing);
+  map.setPaintProperty("road-trunk-casing", "line-color", theme.roadCasing);
+  map.setPaintProperty("road-primary-casing", "line-color", theme.roadCasing);
+  map.setPaintProperty("road-secondary-casing", "line-color", theme.roadCasing);
+  map.setPaintProperty("road-tertiary-casing", "line-color", theme.roadCasing);
+  map.setPaintProperty("road-residential-casing", "line-color", theme.roadCasing);
+  map.setPaintProperty("road-service-casing", "line-color", theme.roadCasing);
+  map.setPaintProperty("road-fallback-lowzoom", "line-color", [
+    "case",
+    ["==", ["get", "class"], "other"],
+    themeName === "night" ? "#495262" : "#d2dae4",
+    themeName === "night" ? "#606b7d" : "#c4cfdb"
+  ]);
+  map.setPaintProperty("road-bridge-casing", "line-color", theme.roadBridgeCasing);
+
+  setRoadThemeColor(theme);
+  map.setPaintProperty("road-tunnel", "line-color", theme.roadTunnel);
+  map.setPaintProperty(LAYER_IDS.roadShield, "text-color", theme.roadShieldBorder);
+  map.setPaintProperty(LAYER_IDS.roadShield, "text-halo-color", theme.roadShield);
+  map.setPaintProperty(LAYER_IDS.roadLabel, "text-color", theme.roadLabel);
+  map.setPaintProperty(LAYER_IDS.roadLabel, "text-halo-color", theme.roadLabelHalo);
+  map.setPaintProperty(LAYER_IDS.placeLabel, "text-color", theme.placeLabel);
+  map.setPaintProperty(LAYER_IDS.placeLabel, "text-halo-color", theme.placeHalo);
+  map.setPaintProperty(LAYER_IDS.poiCircle, "circle-color", theme.poiCircle);
+  map.setPaintProperty(LAYER_IDS.poiLabel, "text-color", theme.poiText);
+  map.setPaintProperty(LAYER_IDS.poiLabel, "text-halo-color", theme.poiHalo);
+  map.setPaintProperty(LAYER_IDS.shopPoint, "circle-color", theme.shopPoint);
+  map.setPaintProperty(LAYER_IDS.shopLabel, "text-color", theme.shopText);
+  map.setPaintProperty(LAYER_IDS.shopLabel, "text-halo-color", theme.poiHalo);
+}
+
+const themePanel = document.getElementById("theme-panel");
+const zoomPanel = document.getElementById("zoom-panel");
+const searchForm = document.getElementById("search-form");
+const searchInput = document.getElementById("search-input");
+const searchResults = document.getElementById("search-results");
+
+function updateZoomPanel() {
+  zoomPanel.textContent = `缩放: ${map.getZoom().toFixed(2)}`;
+}
+
+themePanel.addEventListener("click", (e) => {
+  const button = e.target.closest("button[data-theme]");
+  if (!button) return;
+  const themeName = button.dataset.theme;
+  applyTheme(themeName);
+  document.querySelectorAll(".theme-btn").forEach((b) => b.classList.remove("active"));
+  button.classList.add("active");
+});
+
+function setSearchFeatures(items) {
+  const source = map.getSource(SOURCE_IDS.search);
+  if (!source) return;
+  source.setData({
+    type: "FeatureCollection",
+    features: items
+      .filter((item) => item.location)
+      .map((item) => ({
+        type: "Feature",
+        geometry: {
+          type: "Point",
+          coordinates: [item.location.lon, item.location.lat]
+        },
+        properties: {
+          id: item.id,
+          name: item.name || "",
+          class: item.class || "",
+          sub_class: item.sub_class || "",
+          weight: item.weight || 0
+        }
+      }))
+  });
+}
+
+function renderSearchResults(items) {
+  searchResults.innerHTML = "";
+  searchResults.classList.toggle("visible", items.length > 0);
+
+  items.forEach((item) => {
+    const button = document.createElement("button");
+    button.className = "search-result";
+    button.type = "button";
+    button.innerHTML = `
+      <div class="search-result-name"></div>
+      <div class="search-result-meta"></div>
+    `;
+    button.querySelector(".search-result-name").textContent = item.name || "未命名 POI";
+    button.querySelector(".search-result-meta").textContent = [
+      item.class,
+      item.sub_class,
+      item.address,
+      item.distance_m ? `${Math.round(item.distance_m)}m` : ""
+    ].filter(Boolean).join(" · ");
+    button.addEventListener("click", () => {
+      if (!item.location) return;
+      map.flyTo({ center: [item.location.lon, item.location.lat], zoom: Math.max(map.getZoom(), 15) });
+    });
+    searchResults.appendChild(button);
+  });
+}
+
+async function searchPoi(keyword) {
+  const bounds = map.getBounds();
+  const center = map.getCenter();
+  const params = new URLSearchParams({
+    q: keyword,
+    size: "12",
+    lon: String(center.lng),
+    lat: String(center.lat),
+    bbox: [
+      bounds.getWest(),
+      bounds.getSouth(),
+      bounds.getEast(),
+      bounds.getNorth()
+    ].join(",")
+  });
+
+  searchResults.classList.add("visible");
+  searchResults.innerHTML = `<div class="search-result-meta" style="padding: 10px;">搜索中...</div>`;
+
+  const response = await fetch(`${API_BASE_URL}/api/poi/search?${params}`);
+  if (!response.ok) throw new Error(`POI search failed: ${response.status}`);
+  const data = await response.json();
+  const items = data.items || [];
+  setSearchFeatures(items);
+  renderSearchResults(items);
+
+  if (items.length > 1) {
+    const featureBounds = new maplibregl.LngLatBounds();
+    let pointCount = 0;
+    items.forEach((item) => {
+      if (!item.location) return;
+      featureBounds.extend([item.location.lon, item.location.lat]);
+      pointCount += 1;
+    });
+    if (pointCount > 0) map.fitBounds(featureBounds, { padding: 90, maxZoom: 15 });
+  } else if (items.length === 1 && items[0].location) {
+    map.flyTo({ center: [items[0].location.lon, items[0].location.lat], zoom: Math.max(map.getZoom(), 15) });
+  }
+}
+
+searchForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const keyword = searchInput.value.trim();
+  if (!keyword) {
+    setSearchFeatures([]);
+    renderSearchResults([]);
+    return;
+  }
+  try {
+    await searchPoi(keyword);
+  } catch (error) {
+    searchResults.classList.add("visible");
+    searchResults.innerHTML = `<div class="search-result-meta" style="padding: 10px;">搜索服务暂不可用</div>`;
+    console.error(error);
+  }
+});
+
+map.addControl(new maplibregl.NavigationControl(), "top-right");
+map.on("zoom", updateZoomPanel);
+map.on("move", updateZoomPanel);
+updateZoomPanel();
 </script>
 </body>
 </html>

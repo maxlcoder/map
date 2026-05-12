@@ -1,4 +1,33 @@
 services:
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.15.3
+    container_name: elasticsearch
+    restart: always
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      ES_JAVA_OPTS: -Xms512m -Xmx512m
+    ports:
+      - "9200:9200"
+    volumes:
+      - elasticsearch-data:/usr/share/elasticsearch/data
+
+  api:
+    build:
+      context: ./api
+    container_name: map-api
+    restart: always
+    init: true
+    depends_on:
+      - elasticsearch
+      - postgis
+    environment:
+      API_PORT: 4000
+      DATABASE_URL: postgres://postgres:postgres@postgis:5432/gis
+      ELASTICSEARCH_URL: http://elasticsearch:9200
+      POI_INDEX: poi_v1
+    ports:
+      - "4000:4000"
 
   postgis:
     image: imresamu/postgis:latest
@@ -19,16 +48,14 @@ services:
     image: ghcr.io/maplibre/martin:latest
     container_name: martin
     restart: always
+    init: true
+    command: ["--config", "/app/config.yaml"]
     ports:
       - "3000:3000"
     depends_on:
       - postgis
-    environment:
-      DATABASE_URL: postgres://postgres:postgres@postgis:5432/gis
     volumes:
       - ./martin/config.yaml:/app/config.yaml:ro
-      - ./martin/world_cities.mbtiles:/data/world_cities.mbtiles:ro
-    command: /data/world_cities.mbtiles
 
   osm-loader:
     image: ghcr.io/onthegomap/planetiler:latest
@@ -39,3 +66,6 @@ services:
       - ./data/osm:/data
       - ./data/scripts:/scripts
     entrypoint: ["/bin/bash", "/scripts/load.sh"]
+
+volumes:
+  elasticsearch-data:

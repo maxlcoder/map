@@ -10,12 +10,15 @@ postgres:
       minzoom: 5
       maxzoom: 20
       properties:
+        product_id: text
         name: text
         ref: text
         highway: text
         class: text
         is_tunnel: int4
         is_bridge: int4
+        source: text
+        priority: int4
 
     map_building:
       schema: public
@@ -25,9 +28,15 @@ postgres:
       minzoom: 13
       maxzoom: 20
       properties:
+        product_id: text
         name: text
         building: text
         class: text
+        height: float8
+        min_height: float8
+        levels: int4
+        source: text
+        priority: int4
 
     map_water:
       schema: public
@@ -37,8 +46,11 @@ postgres:
       minzoom: 4
       maxzoom: 20
       properties:
+        product_id: text
         name: text
         class: text
+        source: text
+        priority: int4
 
     map_landuse:
       schema: public
@@ -48,8 +60,12 @@ postgres:
       minzoom: 4
       maxzoom: 20
       properties:
+        product_id: text
         name: text
+        landuse: text
         class: text
+        source: text
+        priority: int4
 
     map_poi:
       schema: public
@@ -59,67 +75,9 @@ postgres:
       minzoom: 10
       maxzoom: 20
       properties:
+        product_id: text
         name: text
         type: text
         class: text
-
-    planet_osm_roads:
-      schema: public
-      table: planet_osm_roads
-      geometry_column: way
-      srid: 3857
-      minzoom: 5
-      maxzoom: 20
-      properties:
-        osm_id: int8
-        name: text
-        highway: text
-
-    planet_osm_line:
-      schema: public
-      table: planet_osm_line
-      geometry_column: way
-      srid: 3857
-      minzoom: 6
-      maxzoom: 20
-      properties:
-        osm_id: int8
-        name: text
-        highway: text
-        railway: text
-        water: text
-        natural: text
-
-    planet_osm_polygon:
-      schema: public
-      table: planet_osm_polygon
-      geometry_column: way
-      srid: 3857
-      minzoom: 4
-      maxzoom: 20
-      properties:
-        osm_id: int8
-        name: text
-        building: text
-        landuse: text
-        leisure: text
-        water: text
-        natural: text
-        amenity: text
-        shop: text
-        tourism: text
-
-    planet_osm_point:
-      schema: public
-      table: planet_osm_point
-      geometry_column: way
-      srid: 3857
-      minzoom: 10
-      maxzoom: 20
-      properties:
-        osm_id: int8
-        name: text
-        amenity: text
-        shop: text
-        tourism: text
-        highway: text
+        source: text
+        weight: int4

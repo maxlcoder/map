@@ -153,7 +153,7 @@
 <script>
 const MARTIN_BASE_URL = "http://localhost:3000";
 const API_BASE_URL = "http://localhost:4000";
-const TILE_VERSION = "20260512-amap-core-v1";
+const TILE_VERSION = "20260513-multi-source-icons-v1";
 const SOURCE_IDS = {
   transportation: "src-transportation",
   building: "src-building",
@@ -176,6 +176,7 @@ const LAYER_IDS = {
   roadLabel: "road-label",
   placeLabel: "place-label",
   poiCircle: "poi-circle",
+  poiIcon: "poi-icon",
   poiLabel: "poi-label",
   shopPoint: "shop-point",
   shopLabel: "shop-label",
@@ -260,6 +261,80 @@ const THEMES = {
     shopText: "#fed7aa"
   }
 };
+
+const POI_ICONS = {
+  default: { color: "#5f7f8d", glyph: "•" },
+  fuel: { color: "#16a34a", glyph: "F" },
+  food: { color: "#ef7d22", glyph: "餐" },
+  cafe: { color: "#a16207", glyph: "咖" },
+  shop: { color: "#2563eb", glyph: "购" },
+  hotel: { color: "#7c3aed", glyph: "宿" },
+  health: { color: "#dc2626", glyph: "+" },
+  education: { color: "#0891b2", glyph: "学" },
+  transport: { color: "#0f766e", glyph: "站" },
+  parking: { color: "#64748b", glyph: "P" },
+  tourism: { color: "#65a30d", glyph: "游" },
+  government: { color: "#475569", glyph: "政" }
+};
+
+function poiIconExpression() {
+  return [
+    "case",
+    ["match", ["get", "type"], ["fuel", "charging_station"], true, false], "poi-fuel",
+    ["match", ["get", "type"], ["restaurant", "fast_food", "bar", "pub"], true, false], "poi-food",
+    ["==", ["get", "type"], "cafe"], "poi-cafe",
+    ["match", ["get", "type"], ["mall", "supermarket", "department_store", "convenience"], true, false], "poi-shop",
+    ["match", ["get", "type"], ["hotel", "motel", "guest_house"], true, false], "poi-hotel",
+    ["match", ["get", "type"], ["hospital", "clinic", "doctors", "pharmacy"], true, false], "poi-health",
+    ["match", ["get", "type"], ["school", "university", "college", "kindergarten"], true, false], "poi-education",
+    ["match", ["get", "type"], ["bus_station", "ferry_terminal", "station", "subway_entrance"], true, false], "poi-transport",
+    ["match", ["get", "type"], ["parking", "parking_entrance"], true, false], "poi-parking",
+    ["==", ["get", "class"], "tourism"], "poi-tourism",
+    ["match", ["get", "type"], ["police", "post_office", "fire_station", "townhall"], true, false], "poi-government",
+    "poi-default"
+  ];
+}
+
+function createPoiIcon({ color, glyph }) {
+  const size = 48;
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d");
+  ctx.clearRect(0, 0, size, size);
+  ctx.shadowColor = "rgba(15, 23, 42, 0.22)";
+  ctx.shadowBlur = 5;
+  ctx.shadowOffsetY = 2;
+  ctx.beginPath();
+  ctx.arc(24, 21, 15, 0, Math.PI * 2);
+  ctx.fillStyle = "#ffffff";
+  ctx.fill();
+  ctx.shadowColor = "transparent";
+  ctx.beginPath();
+  ctx.arc(24, 21, 12, 0, Math.PI * 2);
+  ctx.fillStyle = color;
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(24, 43);
+  ctx.lineTo(17, 31);
+  ctx.lineTo(31, 31);
+  ctx.closePath();
+  ctx.fillStyle = "#ffffff";
+  ctx.fill();
+  ctx.fillStyle = "#ffffff";
+  ctx.font = glyph.length > 1 ? "bold 14px sans-serif" : "bold 17px sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(glyph, 24, 21.5);
+  return { width: size, height: size, data: ctx.getImageData(0, 0, size, size).data };
+}
+
+function registerPoiIcons() {
+  Object.entries(POI_ICONS).forEach(([name, definition]) => {
+    const id = `poi-${name}`;
+    if (!map.hasImage(id)) map.addImage(id, createPoiIcon(definition), { pixelRatio: 2 });
+  });
+}
 
 function roadFilter(groups) {
   const values = groups.flatMap((g) => ROAD_GROUPS[g] || []);
@@ -431,10 +506,10 @@ function buildStyle() {
           ["linear"],
           ["zoom"],
           16, 1.5,
-          17, 7,
-          19, 18
+          17, ["to-number", ["get", "height"], 7],
+          19, ["to-number", ["get", "height"], 18]
         ],
-        "fill-extrusion-base": 0,
+        "fill-extrusion-base": ["to-number", ["get", "min_height"], 0],
         "fill-extrusion-opacity": ["interpolate", ["linear"], ["zoom"], 16, 0, 16.6, 0.38, 19, 0.5]
       }
     }
@@ -645,6 +720,24 @@ function buildStyle() {
   });
 
   layers.push({
+    id: LAYER_IDS.poiIcon,
+    type: "symbol",
+    source: SOURCE_IDS.poi,
+    "source-layer": "map_poi",
+    minzoom: 14.2,
+    filter: genericPoiFilter(),
+    layout: {
+      "icon-image": poiIconExpression(),
+      "icon-size": ["interpolate", ["linear"], ["zoom"], 14.2, 0.56, 17, 0.78, 19, 0.92],
+      "icon-anchor": "bottom",
+      "icon-padding": 4,
+      "icon-allow-overlap": false,
+      "icon-ignore-placement": false,
+      "symbol-sort-key": poiPriorityExpression(80)
+    }
+  });
+
+  layers.push({
     id: LAYER_IDS.poiLabel,
     type: "symbol",
     source: SOURCE_IDS.poi,
@@ -684,6 +777,24 @@ function buildStyle() {
       "circle-stroke-color": "#ffffff",
       "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], 15, 0.8, 18, 1.4],
       "circle-opacity": ["interpolate", ["linear"], ["zoom"], 15, 0.72, 16.5, 0.95]
+    }
+  });
+
+  layers.push({
+    id: "shop-icon",
+    type: "symbol",
+    source: SOURCE_IDS.poi,
+    "source-layer": "map_poi",
+    minzoom: 15,
+    filter: shopPoiFilter(),
+    layout: {
+      "icon-image": poiIconExpression(),
+      "icon-size": ["interpolate", ["linear"], ["zoom"], 15, 0.66, 17, 0.88, 19, 1],
+      "icon-anchor": "bottom",
+      "icon-padding": 3,
+      "icon-allow-overlap": false,
+      "icon-ignore-placement": false,
+      "symbol-sort-key": poiPriorityExpression(55)
     }
   });
 
@@ -904,6 +1015,7 @@ function renderSearchResults(items) {
     `;
     button.querySelector(".search-result-name").textContent = item.name || "未命名 POI";
     button.querySelector(".search-result-meta").textContent = [
+      item.source,
       item.class,
       item.sub_class,
       item.address,
@@ -974,6 +1086,7 @@ searchForm.addEventListener("submit", async (event) => {
   }
 });
 
+map.on("load", registerPoiIcons);
 map.addControl(new maplibregl.NavigationControl(), "top-right");
 map.on("zoom", updateZoomPanel);
 map.on("move", updateZoomPanel);

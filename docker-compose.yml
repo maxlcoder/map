@@ -28,6 +28,8 @@ services:
       POI_INDEX: poi_v1
     ports:
       - "4000:4000"
+    volumes:
+      - ./data/import:/data/import:ro
 
   postgis:
     image: imresamu/postgis:latest

@@ -6,7 +6,7 @@ const {
   ELASTICSEARCH_URL = "http://elasticsearch:9200",
   POI_INDEX = "poi_v1",
   POI_BATCH_SIZE = "1000",
-  POI_SOURCE_TABLE = "public.poi"
+  POI_SOURCE_TABLE = "public.map_poi"
 } = process.env;
 
 const batchSize = Number(POI_BATCH_SIZE);
@@ -46,6 +46,7 @@ async function ensureIndex() {
       mappings: {
         properties: {
           id: { type: "keyword" },
+          product_id: { type: "keyword" },
           name: { type: "text", analyzer: "poi_text", fields: { keyword: { type: "keyword" } } },
           class: { type: "keyword" },
           sub_class: { type: "keyword" },
@@ -64,12 +65,13 @@ function bulkBody(rows) {
     .flatMap((row) => {
       const doc = {
         id: String(row.id),
+        product_id: row.product_id ? String(row.product_id) : String(row.id),
         name: row.name,
         class: row.class,
         sub_class: row.sub_class,
         address: row.address,
         source: row.source,
-        weight: poiWeight(row),
+        weight: Number(row.weight) || poiWeight(row),
         location: { lon: Number(row.lon), lat: Number(row.lat) }
       };
       return [
@@ -85,7 +87,7 @@ async function main() {
   await client.connect();
   await ensureIndex();
 
-  const source = await resolveSource(client);
+  const source = sourceDefinition(POI_SOURCE_TABLE);
 
   let offset = 0;
   let indexed = 0;
@@ -113,65 +115,28 @@ async function main() {
   console.log(`done: indexed ${indexed} POIs from ${source.name} into ${POI_INDEX}`);
 }
 
-async function resolveSource(client) {
-  const preferred = sourceDefinition(POI_SOURCE_TABLE);
-  const preferredCount = await countIndexable(client, preferred.countSql);
-  if (preferredCount > 0) return preferred;
-
-  const fallback = sourceDefinition("public.map_poi");
-  const fallbackCount = await countIndexable(client, fallback.countSql);
-  if (fallbackCount > 0) {
-    console.log(`${preferred.name} has no indexable rows; falling back to ${fallback.name}`);
-    return fallback;
-  }
-
-  return preferred;
-}
-
-async function countIndexable(client, sql) {
-  const result = await client.query(sql);
-  return Number(result.rows[0]?.count || 0);
-}
-
 function sourceDefinition(name) {
-  if (name === "public.map_poi") {
-    return {
-      name,
-      countSql: "SELECT COUNT(*) FROM public.map_poi WHERE geom IS NOT NULL AND name IS NOT NULL",
-      sql: `
-        SELECT
-          'map_poi-' || (row_number() OVER (ORDER BY name, type, ST_AsEWKB(geom))) AS id,
-          name,
-          class,
-          type AS sub_class,
-          NULL::text AS address,
-          'map_poi'::text AS source,
-          ST_X(ST_Transform(geom, 4326)) AS lon,
-          ST_Y(ST_Transform(geom, 4326)) AS lat
-        FROM public.map_poi
-        WHERE geom IS NOT NULL AND name IS NOT NULL
-        ORDER BY name, type, ST_AsEWKB(geom)
-        LIMIT $1 OFFSET $2
-      `
-    };
+  if (name !== "public.map_poi") {
+    throw new Error(`Unsupported POI_SOURCE_TABLE "${name}". Use public.map_poi, which is the merged POI result set.`);
   }
 
   return {
-    name: "public.poi",
-    countSql: "SELECT COUNT(*) FROM public.poi WHERE geom IS NOT NULL AND name IS NOT NULL",
+    name,
     sql: `
       SELECT
-        id::text AS id,
+        COALESCE(product_id, 'map_poi-' || (row_number() OVER (ORDER BY source, name, type, ST_AsEWKB(geom)))) AS id,
+        product_id,
         name,
         class,
-        sub_class,
-        address,
-        source,
+        type AS sub_class,
+        NULL::text AS address,
+        COALESCE(source, 'map_poi')::text AS source,
+        COALESCE(weight, 10)::integer AS weight,
         ST_X(ST_Transform(geom, 4326)) AS lon,
         ST_Y(ST_Transform(geom, 4326)) AS lat
-      FROM public.poi
+      FROM public.map_poi
       WHERE geom IS NOT NULL AND name IS NOT NULL
-      ORDER BY id
+      ORDER BY source, name, type, ST_AsEWKB(geom)
       LIMIT $1 OFFSET $2
     `
   };

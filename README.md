@@ -24,7 +24,7 @@ martin 的作用是实时将 PostGIS 数据通过 SQL 形成 Vector Tiles 向量
 docker compose up -d postgis martin elasticsearch api
 ```
 
-将 `public.poi` 同步到 Elasticsearch：
+将合并后的 `public.map_poi` 同步到 Elasticsearch：
 
 ```bash
 docker compose run --rm api npm run reindex:poi
